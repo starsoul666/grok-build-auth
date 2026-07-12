@@ -12,6 +12,10 @@
     YESCAPTCHA_API_KEY     YesCaptcha API key (Turnstile 打码)
     TEMPMAIL_API_KEY       Tempmail.lol API key (邮箱后端)
     CLOUDFLARE_API_TOKEN   Cloudflare API token (alias_mail 邮箱后端)
+    CF_TEMP_MAIL_API_BASE  Cloudflare 临时邮箱 Worker API 根地址
+    CF_TEMP_MAIL_ADMIN_AUTH  Cloudflare 临时邮箱 x-admin-auth
+    CF_TEMP_MAIL_DOMAINS   Cloudflare 临时邮箱域名列表（逗号分隔，可选）
+    CF_TEMP_MAIL_SITE_PASSWORD  Cloudflare 临时邮箱站点访问密码（可选）
     CLIPROXYAPI_AUTH_DIR   CLIProxyAPI data/auth 目录（可选）
     HTTPS_PROXY / HTTP_PROXY  代理（OAuth 换 token / Playwright 可选）
 """
@@ -51,6 +55,10 @@ from xconsole_client.oauth_protocol import extract_cookies_from_auth_client
 # -- secrets from environment only ---------------------------------------
 YESCAPTCHA_KEY = os.environ.get("YESCAPTCHA_API_KEY", "")
 TEMPMAIL_KEY = os.environ.get("TEMPMAIL_API_KEY", "")
+CF_TEMP_MAIL_API_BASE = os.environ.get("CF_TEMP_MAIL_API_BASE", "")
+CF_TEMP_MAIL_ADMIN_AUTH = os.environ.get("CF_TEMP_MAIL_ADMIN_AUTH", "")
+CF_TEMP_MAIL_DOMAINS = os.environ.get("CF_TEMP_MAIL_DOMAINS", "")
+CF_TEMP_MAIL_SITE_PASSWORD = os.environ.get("CF_TEMP_MAIL_SITE_PASSWORD", "")
 SIGNUP_URL = "https://accounts.x.ai/sign-up?redirect=grok-com"
 PROXY = os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or ""
 
@@ -86,6 +94,24 @@ def _make_email_provider(backend: str):
             address = alloc.create(prefix="xai")
         receiver = AliasMailCodeReceiver(cf, address=address, timeout=120, interval=3, since_now=True)
         return address, receiver
+    elif backend in ("cloudflare-temp-email", "cf-temp-mail"):
+        if not CF_TEMP_MAIL_API_BASE:
+            raise RuntimeError("CF_TEMP_MAIL_API_BASE 环境变量未设置")
+        if not CF_TEMP_MAIL_ADMIN_AUTH:
+            raise RuntimeError("CF_TEMP_MAIL_ADMIN_AUTH 环境变量未设置")
+        from xconsole_client.cloudflare_temp_email import CloudflareTempEmailInbox
+        inbox = CloudflareTempEmailInbox(
+            base_url=CF_TEMP_MAIL_API_BASE,
+            admin_auth=CF_TEMP_MAIL_ADMIN_AUTH,
+            domains=CF_TEMP_MAIL_DOMAINS,
+            prefix="xai",
+            site_password=CF_TEMP_MAIL_SITE_PASSWORD,
+            timeout=120,
+            interval=3,
+            debug=False,
+        )
+        email = inbox.create()
+        return email, inbox
     else:
         raise ValueError(f"unknown email backend: {backend}")
 
@@ -273,9 +299,9 @@ def main():
     p.add_argument("-t", "--threads", type=int, default=1, help="并发线程数（注册阶段；OAuth 串行）")
     p.add_argument(
         "-e", "--email",
-        choices=["tempmail", "cloudflare"],
+        choices=["tempmail", "cloudflare", "cloudflare-temp-email", "cf-temp-mail"],
         default="tempmail",
-        help="邮箱后端: tempmail | cloudflare",
+        help="邮箱后端: tempmail | cloudflare(D1 alias) | cloudflare-temp-email | cf-temp-mail",
     )
     p.add_argument(
         "--no-oauth",

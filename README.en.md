@@ -110,11 +110,16 @@ See [`.env.example`](.env.example). Never commit `.env` or runtime token directo
 ```bash
 python run.py -n 1
 python run.py -n 5 -t 3
-python run.py -n 1 -e cloudflare
+python run.py -n 1 -e cloudflare                 # Cloudflare D1 alias mailbox
+python run.py -n 1 -e cloudflare-temp-email      # Cloudflare temp email Worker API
 python run.py -n 1 --no-oauth
 python run.py -n 1 --cliproxyapi-auth-dir /path/to/CLIProxyAPI/data/auth
 python run.py -n 1 --oauth-debug
 ```
+
+For `-e cloudflare-temp-email`, configure `CF_TEMP_MAIL_API_BASE`,
+`CF_TEMP_MAIL_ADMIN_AUTH`, optional `CF_TEMP_MAIL_DOMAINS`, and optional
+`CF_TEMP_MAIL_SITE_PASSWORD` in `.env`.
 
 Helpers: `xai_oauth_login.py`, `xai_oauth_export_cliproxyapi.py`, `xai_build_quota_probe.py`.
 

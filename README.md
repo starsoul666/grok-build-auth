@@ -116,6 +116,10 @@ cp .env.example .env
 | `CLOUDFLARE_ACCOUNT_ID` | 同上 | CF 账户 |
 | `CLOUDFLARE_D1_DB_ID` | 同上 | D1 库 ID |
 | `ALIAS_MAIL_DOMAINS` | 同上 | 你控制的邮箱域名（逗号分隔） |
+| `CF_TEMP_MAIL_API_BASE` | `-e cloudflare-temp-email` 时 | Cloudflare 临时邮箱 Worker API 根地址 |
+| `CF_TEMP_MAIL_ADMIN_AUTH` | 同上 | 创建邮箱用的 `x-admin-auth` |
+| `CF_TEMP_MAIL_DOMAINS` | 建议 | 临时邮箱域名（逗号分隔） |
+| `CF_TEMP_MAIL_SITE_PASSWORD` | 否 | Worker 启用站点密码时的 `x-custom-auth` |
 | `CLIPROXYAPI_AUTH_DIR` | 否 | 默认 `./cliproxyapi_auth` |
 | `HTTPS_PROXY` / `HTTP_PROXY` | 否 | 代理 |
 
@@ -132,6 +136,9 @@ python run.py -n 5 -t 3
 
 # 自建 Cloudflare 邮箱后端
 python run.py -n 1 -e cloudflare
+
+# Cloudflare 临时邮箱 Worker API（x-admin-auth 创建，地址 JWT 收件）
+python run.py -n 1 -e cloudflare-temp-email
 
 # 仅注册 + SSO（不导出 CPA auth）
 python run.py -n 1 --no-oauth
