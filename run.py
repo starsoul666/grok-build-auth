@@ -9,7 +9,10 @@
      → 可直接用 grok-4.5 走 Build/CLI 编码通道
 
 环境变量（按需设置）:
-    YESCAPTCHA_API_KEY     YesCaptcha API key (Turnstile 打码)
+    CAPTCHA_PROVIDER       yescaptcha(默认) 或 selfhosted
+    YESCAPTCHA_API_KEY     YesCaptcha API key (provider=yescaptcha)
+    SOLVER_API_URL         自建 cloudflare-solver URL (provider=selfhosted)
+    SOLVER_API_KEY         自建 cloudflare-solver API key（可选）
     TEMPMAIL_API_KEY       Tempmail.lol API key (邮箱后端)
     CLOUDFLARE_API_TOKEN   Cloudflare API token (alias_mail 邮箱后端)
     CF_TEMP_MAIL_API_BASE  Cloudflare 临时邮箱 Worker API 根地址
@@ -44,7 +47,7 @@ try:
 except Exception:
     pass
 
-from xconsole_client import XConsoleAuthClient, YesCaptchaSolver, config as C
+from xconsole_client import XConsoleAuthClient, config as C, create_solver
 from xconsole_client.xai_oauth import (
     CLIPROXYAPI_GROK_BASE_URL,
     complete_build_oauth,
@@ -54,6 +57,8 @@ from xconsole_client.oauth_protocol import extract_cookies_from_auth_client
 
 # -- secrets from environment only ---------------------------------------
 YESCAPTCHA_KEY = os.environ.get("YESCAPTCHA_API_KEY", "")
+CAPTCHA_PROVIDER = (os.environ.get("CAPTCHA_PROVIDER") or "yescaptcha").strip().lower()
+SOLVER_API_URL = os.environ.get("SOLVER_API_URL", "")
 TEMPMAIL_KEY = os.environ.get("TEMPMAIL_API_KEY", "")
 CF_TEMP_MAIL_API_BASE = os.environ.get("CF_TEMP_MAIL_API_BASE", "")
 CF_TEMP_MAIL_ADMIN_AUTH = os.environ.get("CF_TEMP_MAIL_ADMIN_AUTH", "")
@@ -69,6 +74,17 @@ _results: list[dict] = []
 _done = 0
 _total = 0
 _t0 = 0.0
+
+
+def _captcha_config_error() -> Optional[str]:
+    """Return a config error if the selected Turnstile solver is unavailable."""
+    if CAPTCHA_PROVIDER in ("selfhosted", "self-hosted", "cloudflare-solver", "local"):
+        if not SOLVER_API_URL:
+            return "SOLVER_API_URL 环境变量未设置（CAPTCHA_PROVIDER=selfhosted）"
+        return None
+    if not YESCAPTCHA_KEY:
+        return "YESCAPTCHA_API_KEY 环境变量未设置"
+    return None
 
 
 def _log(i: int, msg: str):
@@ -142,14 +158,15 @@ def register_one(
     accounts_output_dir: Optional[str | Path] = None,
 ) -> dict:
     """Run signup (+ optional Build OAuth export). Thread-safe."""
-    if not YESCAPTCHA_KEY:
+    captcha_error = _captcha_config_error()
+    if captcha_error:
         return {
             "email": "",
             "password": "",
             "sso": None,
             "oauth_access_token": None,
             "cliproxyapi_auth": None,
-            "error": "YESCAPTCHA_API_KEY 环境变量未设置",
+            "error": captcha_error,
         }
 
     # Per-client signup_url — never mutate global C.SIGNUP_URL under concurrency.
@@ -177,7 +194,7 @@ def register_one(
         _log(index, "email verified")
 
         # 3. turnstile
-        solver = YesCaptchaSolver(YESCAPTCHA_KEY)
+        solver = create_solver(YESCAPTCHA_KEY)
         turnstile = solver.solve_turnstile(
             website_url=SIGNUP_URL, website_key=C.TURNSTILE_SITEKEY, premium=True)
         _log(index, f"Turnstile {len(turnstile)} chars")

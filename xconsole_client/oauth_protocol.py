@@ -5,7 +5,7 @@ After account signup (or with email/password), this module:
 
   1. Starts OAuth PKCE against auth.x.ai
   2. Lands on accounts.x.ai/sign-in?redirect=oauth2-provider&return_to=/oauth2/consent?...
-  3. Solves Cloudflare Turnstile via YesCaptcha
+  3. Solves Cloudflare Turnstile via the configured captcha provider
   4. Calls auth_mgmt.AuthManagement/CreateSession (gRPC-web)
   5. Follows cookieSetterUrl + OAuth redirects to capture authorization code
   6. Exchanges code for tokens and exports CLIProxyAPI Grok Build auth JSON
@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlparse
 
 from . import grpcweb
-from .solver import YesCaptchaSolver
+from .solver import create_solver
 from .xai_oauth import (
     AUTHORIZATION_ENDPOINT,
     CLIPROXYAPI_GROK_BASE_URL,
@@ -157,7 +157,7 @@ def extract_cookies_from_auth_client(client: Any) -> Dict[str, str]:
 
 
 class ProtocolOAuthClient:
-    """HTTP-only OAuth client using curl_cffi fingerprint + YesCaptcha."""
+    """HTTP-only OAuth client using curl_cffi fingerprint + captcha solver."""
 
     def __init__(
         self,
@@ -171,9 +171,11 @@ class ProtocolOAuthClient:
         self.debug = debug
         self.turnstile_premium = turnstile_premium
         self._yescaptcha_key = (yescaptcha_key or "").strip()
-        self.solver: Optional[YesCaptchaSolver] = None
-        if self._yescaptcha_key:
-            self.solver = YesCaptchaSolver(self._yescaptcha_key, debug=debug)
+        self.solver: Optional[Any] = None
+        try:
+            self.solver = create_solver(self._yescaptcha_key or None, debug=debug)
+        except ValueError:
+            self.solver = None
         try:
             from curl_cffi import requests as creq
         except ImportError as exc:

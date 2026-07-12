@@ -15,7 +15,7 @@ Public API:
 """
 from .client import XConsoleAuthClient
 from .models import GrpcResult, PasswordStrength, SignupResult
-from .solver import YesCaptchaSolver, create_solver
+from .solver import SelfHostedTurnstileSolver, YesCaptchaSolver, create_solver
 from .sso import (
     SSOExtractor,
     parse_sso_jwt_url,
@@ -59,6 +59,7 @@ __all__ = [
     "PasswordStrength",
     "SignupResult",
     "YesCaptchaSolver",
+    "SelfHostedTurnstileSolver",
     "create_solver",
     "SSOExtractor",
     "parse_sso_jwt_url",

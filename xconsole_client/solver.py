@@ -26,6 +26,7 @@ Task types:
 from __future__ import annotations
 
 import time
+import os
 from typing import Optional
 
 import requests
@@ -225,15 +226,112 @@ class YesCaptchaSolver:
         )
 
 
+class SelfHostedTurnstileSolver:
+    """Self-hosted Turnstile solver compatible with cloudflare-solver."""
+
+    def __init__(
+        self,
+        endpoint: str,
+        *,
+        api_key: str = "",
+        timeout: float = 120.0,
+        poll_interval: float = 3.0,
+        request_timeout: float = 30.0,
+        debug: bool = False,
+    ):
+        self._endpoint = endpoint.rstrip("/")
+        self._api_key = api_key.strip()
+        self._timeout = timeout
+        self._poll_interval = poll_interval
+        self._request_timeout = request_timeout
+        self._debug = debug
+
+    def _headers(self) -> dict:
+        return {"X-API-Key": self._api_key} if self._api_key else {}
+
+    def _create_task(self, website_url: str, website_key: str) -> str:
+        payload = {
+            "url": website_url,
+            "sitekey": website_key,
+            "timeout": int(self._timeout * 1000),
+        }
+        if self._debug:
+            print(f"  [SelfHostedTurnstile] POST {self._endpoint}/v1/solve")
+
+        resp = requests.post(
+            f"{self._endpoint}/v1/solve",
+            json=payload,
+            headers=self._headers(),
+            timeout=self._request_timeout,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        task_id = data.get("task_id")
+        if not task_id:
+            raise RuntimeError(f"Self-hosted solver returned no task_id: {data}")
+        return task_id
+
+    def _get_result(self, task_id: str) -> dict:
+        deadline = time.time() + self._timeout
+        while time.time() < deadline:
+            resp = requests.get(
+                f"{self._endpoint}/v1/result/{task_id}",
+                headers=self._headers(),
+                timeout=self._request_timeout,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            status = data.get("status")
+            if status == "completed":
+                return data
+            if status == "failed":
+                raise RuntimeError(f"Self-hosted solver failed: {data.get('error') or data}")
+            if status not in ("pending", "running"):
+                raise RuntimeError(f"Self-hosted solver unexpected status: {status}")
+            if self._debug:
+                print(f"    self-hosted task {status}, waiting {self._poll_interval}s...")
+            time.sleep(self._poll_interval)
+        raise TimeoutError(
+            f"Self-hosted solver task {task_id} did not complete within {self._timeout}s"
+        )
+
+    def solve_turnstile(
+        self,
+        website_url: str,
+        website_key: str,
+        *,
+        premium: bool = False,
+    ) -> str:
+        """Solve a Turnstile challenge via the self-hosted solver service."""
+        del premium
+        task_id = self._create_task(website_url, website_key)
+        result = self._get_result(task_id)
+        solution = result.get("solution") or {}
+        token = solution.get("turnstile_token") or solution.get("token")
+        if not token:
+            raise RuntimeError(f"Self-hosted solver returned no Turnstile token: {result}")
+        return token
+
+
 # --------------------------------------------------------------------------- #
 # Convenience factory
 # --------------------------------------------------------------------------- #
-def create_solver(api_key: Optional[str] = None, **kwargs) -> YesCaptchaSolver:
-    """Create a YesCaptchaSolver instance.
+def create_solver(api_key: Optional[str] = None, **kwargs):
+    """Create the configured Turnstile solver.
 
-    If api_key is not provided, reads from YESCAPTCHA_API_KEY environment variable.
+    ``CAPTCHA_PROVIDER=selfhosted`` uses a cloudflare-solver compatible API.
+    Any other value defaults to YesCaptcha.
     """
-    import os
+    provider = (os.environ.get("CAPTCHA_PROVIDER") or "yescaptcha").strip().lower()
+    if provider in ("selfhosted", "self-hosted", "cloudflare-solver", "local"):
+        endpoint = kwargs.pop("endpoint", None) or os.environ.get("SOLVER_API_URL")
+        if not endpoint:
+            raise ValueError(
+                "SOLVER_API_URL required when CAPTCHA_PROVIDER=selfhosted."
+            )
+        solver_api_key = kwargs.pop("solver_api_key", None) or os.environ.get("SOLVER_API_KEY", "")
+        return SelfHostedTurnstileSolver(endpoint, api_key=solver_api_key, **kwargs)
+
     key = api_key or os.environ.get("YESCAPTCHA_API_KEY")
     if not key:
         raise ValueError(
